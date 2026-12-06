@@ -1,0 +1,69 @@
+# Dependencies & package managers
+node_modules/
+.pnp
+.pnp.js
+
+# Web & Vite build outputs
+dist/
+build/
+coverage/
+server.js
+
+# Environment variables & private secrets
+.env*
+!.env.example
+service-account*.json
+*.pem
+
+# Android signing keystores & credentials
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+
+# Android Studio, Gradle & build artifacts
+local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/**/build/
+android/.cxx/
+.idea/
+*.iml
+*.apk
+*.aab
+*.ap_
+
+# Generated Android WebView web bundle (populated via `npm run build:android`)
+android/app/src/main/assets/www/
+
+# Personal user data, recordings, databases & local models (never commit)
+tmp/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.m4a
+*.webm
+*.wav
+*.ogg
+*.opus
+*.mp3
+Daily Transcripts/
+local_models/
+models/
+*.gguf
+*.bin
+*.onnx
+
+# Local AI Studio prompt attachments / personal screenshots
+public/assets/aistudio/
+
+# OS & tool logs
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

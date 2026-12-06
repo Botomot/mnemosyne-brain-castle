@@ -1,0 +1,189 @@
+name: MNEMOSYNE Android APK & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  web_build_and_tests:
+    name: Web Lint, Tests & Production Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: TypeScript type check
+        run: npm run lint
+
+      - name: Run core hourly archive verification tests
+        run: npx tsx scripts/verify-archive-core.ts
+
+      - name: Build production web bundle
+        run: npm run build
+
+      - name: Verify bundle hygiene and branding assets
+        run: |
+          if [ -d "dist/assets/aistudio" ]; then
+            echo "ERROR: Personal AI Studio attachment directory leaked into dist/"
+            exit 1
+          fi
+          test -f "dist/index.html"
+          test -f "dist/branding/mnemosyne-logo.png"
+          test -f "dist/branding/mnemosyne-icon.png"
+          test -f "dist/favicon.png"
+
+      - name: Upload built web bundle for Android packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: mnemosyne-web-dist
+          path: dist/
+          retention-days: 7
+
+  android_apk_build:
+    name: Build Android APKs & Publish Release
+    needs: web_build_and_tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download built web bundle into Android assets/www
+        uses: actions/download-artifact@v4
+        with:
+          name: mnemosyne-web-dist
+          path: android/app/src/main/assets/www
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Run Android JVM unit tests & build testing debug APK
+        run: gradle -p android testDebugUnitTest assembleDebug
+
+      - name: Determine release version label
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            SHORT_SHA=$(git rev-parse --short HEAD)
+            echo "tag=v1.0.0-dev-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check release signing secrets availability
+        id: signing
+        shell: bash
+        env:
+          HAS_KEYSTORE: ${{ secrets.MNEMOSYNE_KEYSTORE_BASE64 != '' && secrets.MNEMOSYNE_KEYSTORE_PASSWORD != '' && secrets.MNEMOSYNE_KEY_ALIAS != '' && secrets.MNEMOSYNE_KEY_PASSWORD != '' }}
+        run: |
+          echo "available=${HAS_KEYSTORE}" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/v* && "${HAS_KEYSTORE}" != "true" ]]; then
+            echo "ERROR: Tagged release builds (refs/tags/v*) require signing secrets: MNEMOSYNE_KEYSTORE_BASE64, MNEMOSYNE_KEYSTORE_PASSWORD, MNEMOSYNE_KEY_ALIAS, MNEMOSYNE_KEY_PASSWORD."
+            exit 1
+          fi
+
+      - name: Build signed release APK (when signing secrets are configured)
+        if: steps.signing.outputs.available == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.MNEMOSYNE_KEYSTORE_BASE64 }}
+          MNEMOSYNE_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          MNEMOSYNE_KEYSTORE_PASSWORD: ${{ secrets.MNEMOSYNE_KEYSTORE_PASSWORD }}
+          MNEMOSYNE_KEY_ALIAS: ${{ secrets.MNEMOSYNE_KEY_ALIAS }}
+          MNEMOSYNE_KEY_PASSWORD: ${{ secrets.MNEMOSYNE_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > "$MNEMOSYNE_KEYSTORE_PATH"
+          gradle -p android assembleRelease
+
+      - name: Remove decoded temporary keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/release.jks"
+
+      - name: Package APK artifacts & SHA-256 checksums
+        shell: bash
+        run: |
+          VERSION="${{ steps.version.outputs.tag }}"
+          mkdir -p release-artifacts
+
+          DEBUG_APK=$(find android/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          if [ -n "$DEBUG_APK" ]; then
+            cp "$DEBUG_APK" "release-artifacts/MNEMOSYNE-Brain-Castle-${VERSION}-testing-debug.apk"
+          fi
+
+          RELEASE_APK=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*unsigned*" | head -n 1 || true)
+          if [ -n "$RELEASE_APK" ]; then
+            cp "$RELEASE_APK" "release-artifacts/MNEMOSYNE-Brain-Castle-${VERSION}.apk"
+          fi
+
+          cd release-artifacts
+          sha256sum *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload APK & SHA-256 build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mnemosyne-android-apks
+          path: release-artifacts/
+          retention-days: 30
+
+      - name: Prepare GitHub Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          VERSION="${{ steps.version.outputs.tag }}"
+          CHECKSUM_TEXT=$(cat release-artifacts/SHA256SUMS.txt)
+          cat <<EOF | sed 's/^          //' > release-notes.md
+          ## MNEMOSYNE: Brain Castle ${VERSION}
+
+          - **Application ID:** \`com.mnemosyne.braincastle\`
+          - **Minimum Android:** Android 10 (API 29) · **Target SDK:** Android 14 (API 34)
+          - **Privacy:** Local-first IndexedDB + Room SQLite storage, zero telemetry, optional offline AI models.
+
+          ### Download & Verify
+          1. Download \`MNEMOSYNE-Brain-Castle-${VERSION}.apk\` and \`SHA256SUMS.txt\`.
+          2. Verify integrity:
+          \`\`\`text
+          ${CHECKSUM_TEXT}
+          \`\`\`
+          3. On Android, install directly over existing \`com.mnemosyne.braincastle\` releases to keep all memories, voiceprints, and \`Brain Castle/Daily Transcripts\` files intact.
+
+          ### Known Limitations
+          - Optional offline Whisper / Qwen AI models are separate explicit downloads inside Settings and are not bundled inside the base APK.
+          - Google Sign-In requires an authorized Firebase web domain; standalone APKs default cleanly to **Local-Only Mode**.
+          EOF
+
+      - name: Publish signed APK to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "MNEMOSYNE: Brain Castle ${{ steps.version.outputs.tag }}"
+          body_path: release-notes.md
+          files: |
+            release-artifacts/MNEMOSYNE-Brain-Castle-${{ steps.version.outputs.tag }}.apk
+            release-artifacts/SHA256SUMS.txt

@@ -1,0 +1,119 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "User account preferences separating sign-in identity from optional cloud sync and audio backup.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mode": { "type": "string", "enum": ["local", "account"] },
+        "cloudSyncEnabled": { "type": "boolean" },
+        "audioBackupOptIn": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "mode", "cloudSyncEnabled", "audioBackupOptIn", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document for authenticated user email and display name.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "SyncedMemory": {
+      "title": "SyncedMemory",
+      "description": "User memory synchronized across devices only when Cloud Sync is explicitly opted in.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "room": {
+          "type": "string",
+          "enum": ["knowledge_library", "idea_workshop", "experience_archive", "identity_chamber", "unsorted_hall"]
+        },
+        "category": { "type": "string", "maxLength": 64 },
+        "tags": { "type": "array", "description": "Up to 20 lowercase tags" },
+        "areaId": { "type": "string", "maxLength": 64 },
+        "shelfId": { "type": "string", "maxLength": 64 },
+        "objectType": { "type": "string", "maxLength": 48 },
+        "placementIndex": { "type": "number" },
+        "confidence": { "type": "number" },
+        "confirmationStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "isFavorite": { "type": "boolean" },
+        "isArchived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "content", "room", "category", "confidence", "confirmationStatus", "createdAt", "updatedAt"]
+    },
+    "SyncedRelationship": {
+      "title": "SyncedRelationship",
+      "description": "Typed relationship between two memories owned by the user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceMemoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetMemoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": {
+          "type": "string",
+          "enum": ["related_to", "supports", "contradicts", "updates", "derived_from", "part_of", "follow_up_to", "discussed_by", "mentioned_in"]
+        },
+        "status": { "type": "string", "enum": ["suggested", "accepted", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "sourceMemoryId", "targetMemoryId", "type", "status", "createdAt", "updatedAt"]
+    },
+    "SharedMemory": {
+      "title": "SharedMemory",
+      "description": "Deliberately shared memory published by user action without private PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "room": {
+          "type": "string",
+          "enum": ["knowledge_library", "idea_workshop", "experience_archive", "identity_chamber", "unsorted_hall"]
+        },
+        "category": { "type": "string", "maxLength": 64 },
+        "tags": { "type": "array", "description": "Up to 20 tags" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "content", "room", "category", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Root account document holding non-PII mode and opt-in sync flags."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Owner-only PII document storing Google account email and display name."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/SyncedMemory" },
+      "description": "Opt-in cloud-synced personal memories and spatial coordinates."
+    },
+    "/users/{userId}/relationships/{relId}": {
+      "schema": { "$ref": "#/entities/SyncedRelationship" },
+      "description": "Opt-in cloud-synced memory relationships."
+    },
+    "/sharedMemories/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedMemory" },
+      "description": "Explicitly shared memories created by user Sharing action."
+    }
+  }
+}

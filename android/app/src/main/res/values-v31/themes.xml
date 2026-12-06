@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.MnemosyneBrainCastle" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:statusBarColor">#FF0D0F17</item>
+        <item name="android:navigationBarColor">#FF0D0F17</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenBackground">#FF0D0F17</item>
+        <item name="android:windowShowWallpaper">false</item>
+    </style>
+
+    <style name="Theme.BrainCastleLauncher" parent="Theme.MnemosyneBrainCastle" />
+</resources>

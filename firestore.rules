@@ -1,0 +1,189 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTags(tags) {
+      return tags is list && tags.size() <= 20 && (tags.size() == 0 || (tags[0] is string && tags[0].size() <= 48));
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'mode', 'cloudSyncEnabled', 'audioBackupOptIn', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'mode', 'cloudSyncEnabled', 'audioBackupOptIn', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.mode in ['local', 'account']
+        && data.cloudSyncEnabled is bool
+        && data.audioBackupOptIn is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedMemory(data, userId, memoryId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'content', 'room', 'category', 'confidence', 'confirmationStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'content', 'room', 'category', 'tags', 'areaId', 'shelfId', 'objectType', 'placementIndex', 'confidence', 'confirmationStatus', 'isFavorite', 'isArchived', 'createdAt', 'updatedAt'])
+        && data.id == memoryId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 20000
+        && data.room in ['knowledge_library', 'idea_workshop', 'experience_archive', 'identity_chamber', 'unsorted_hall']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 64
+        && (!('tags' in data) || isValidTags(data.tags))
+        && (!('areaId' in data) || (data.areaId is string && data.areaId.size() <= 64))
+        && (!('shelfId' in data) || (data.shelfId is string && data.shelfId.size() <= 64))
+        && (!('objectType' in data) || (data.objectType is string && data.objectType.size() <= 48))
+        && (!('placementIndex' in data) || (data.placementIndex is number && data.placementIndex >= 0 && data.placementIndex <= 10000))
+        && data.confidence is number && data.confidence >= 0 && data.confidence <= 1
+        && data.confirmationStatus in ['pending', 'approved', 'rejected']
+        && (!('isFavorite' in data) || data.isFavorite is bool)
+        && (!('isArchived' in data) || data.isArchived is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedRelationship(data, userId, relId) {
+      return data.keys().hasAll(['id', 'ownerId', 'sourceMemoryId', 'targetMemoryId', 'type', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'sourceMemoryId', 'targetMemoryId', 'type', 'status', 'confidence', 'createdAt', 'updatedAt'])
+        && data.id == relId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.sourceMemoryId)
+        && isValidId(data.targetMemoryId)
+        && data.type in ['related_to', 'supports', 'contradicts', 'updates', 'derived_from', 'part_of', 'follow_up_to', 'discussed_by', 'mentioned_in']
+        && data.status in ['suggested', 'accepted', 'rejected']
+        && (!('confidence' in data) || (data.confidence is number && data.confidence >= 0 && data.confidence <= 1))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedMemory(data, shareId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'content', 'room', 'category', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'content', 'room', 'category', 'tags', 'createdAt', 'updatedAt'])
+        && data.id == shareId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 20000
+        && data.room in ['knowledge_library', 'idea_workshop', 'experience_archive', 'identity_chamber', 'unsorted_hall']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 64
+        && (!('tags' in data) || isValidTags(data.tags))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['mode', 'cloudSyncEnabled', 'audioBackupOptIn', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidPrivateInfo(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      match /memories/{memoryId} {
+        allow get: if isValidId(userId) && isValidId(memoryId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(memoryId) && isOwner(userId)
+          && isValidSyncedMemory(incoming(), userId, memoryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(memoryId) && isOwner(userId)
+          && isValidSyncedMemory(incoming(), userId, memoryId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'room', 'category', 'tags', 'areaId', 'shelfId', 'objectType', 'placementIndex', 'confidence', 'confirmationStatus', 'isFavorite', 'isArchived', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(memoryId) && isOwner(userId);
+      }
+
+      match /relationships/{relId} {
+        allow get: if isValidId(userId) && isValidId(relId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(relId) && isOwner(userId)
+          && isValidSyncedRelationship(incoming(), userId, relId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(relId) && isOwner(userId)
+          && isValidSyncedRelationship(incoming(), userId, relId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'status', 'confidence', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(relId) && isOwner(userId);
+      }
+    }
+
+    match /sharedMemories/{shareId} {
+      allow get: if isValidId(shareId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(shareId) && isSignedIn()
+        && isValidSharedMemory(incoming(), shareId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(shareId) && isSignedIn()
+        && existing().ownerId == request.auth.uid
+        && isValidSharedMemory(incoming(), shareId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'room', 'category', 'tags', 'updatedAt']);
+      allow delete: if isValidId(shareId) && isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+  }
+}

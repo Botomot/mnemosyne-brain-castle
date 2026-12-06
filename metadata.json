@@ -1,0 +1,6 @@
+{
+  "name": "Brain Castle",
+  "description": "Personal AI-powered memory palace that captures spoken thoughts and notes, extracts structured memories, and organizes them into an explorable castle.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
