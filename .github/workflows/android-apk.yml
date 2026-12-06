@@ -19,14 +19,18 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
-          cache: "npm"
+          node-version: "22"
 
-      - name: Install npm dependencies
-        run: npm ci
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps --no-audit --no-fund
+          else
+            npm install --legacy-peer-deps --no-audit --no-fund
+          fi
 
       - name: TypeScript type check
         run: npm run lint
@@ -131,14 +135,18 @@ jobs:
           VERSION="${{ steps.version.outputs.tag }}"
           mkdir -p release-artifacts
 
-          DEBUG_APK=$(find android/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          if [ -n "$DEBUG_APK" ]; then
-            cp "$DEBUG_APK" "release-artifacts/MNEMOSYNE-Brain-Castle-${VERSION}-testing-debug.apk"
+          DEBUG_APK=$(find android/app/build/outputs/apk/debug -name "*.apk" | head -n 1 || true)
+          if [ -z "$DEBUG_APK" ]; then
+            echo "ERROR: Expected debug APK was not produced."
+            exit 1
           fi
+          cp "$DEBUG_APK" "release-artifacts/MNEMOSYNE-Brain-Castle-${VERSION}-testing-debug.apk"
 
-          RELEASE_APK=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*unsigned*" | head -n 1 || true)
-          if [ -n "$RELEASE_APK" ]; then
-            cp "$RELEASE_APK" "release-artifacts/MNEMOSYNE-Brain-Castle-${VERSION}.apk"
+          if [ -d android/app/build/outputs/apk/release ]; then
+            RELEASE_APK=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*unsigned*" | head -n 1 || true)
+            if [ -n "$RELEASE_APK" ]; then
+              cp "$RELEASE_APK" "release-artifacts/MNEMOSYNE-Brain-Castle-${VERSION}.apk"
+            fi
           fi
 
           cd release-artifacts
