@@ -385,8 +385,25 @@ export default function App() {
     };
     const handleOffline = () => setIsOnline(false);
 
+    const handleNativeSync = () => {
+      if (!mounted || !nativeHost.isNativeAndroidLauncher) return;
+      const latest = readNativeRecordingStatus();
+      if (latest) {
+        setNativeServiceStatus(latest);
+        setIsRecording(latest.isRunning);
+        setIsRecordingPaused(latest.isPaused);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        handleNativeSync();
+      }
+    };
+
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    window.addEventListener("focus", handleNativeSync);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       mounted = false;
       unsubArchive();
@@ -395,6 +412,8 @@ export default function App() {
       unsubAuth();
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("focus", handleNativeSync);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [nativeHost.isNativeAndroidLauncher, refreshAllState]);
 
@@ -832,6 +851,12 @@ export default function App() {
         sensitivity !== "standard"
       );
       if (!nativeRes.ok) {
+        if (nativeRes.permissionRequested) {
+          setBannerNotice(
+            "Allow Microphone in the Android prompt — background capture begins automatically once granted."
+          );
+          return;
+        }
         throw new Error(
           nativeRes.message || "Could not start native Android recording service."
         );
@@ -1641,6 +1666,8 @@ export default function App() {
           existingOwner={ownerProfile}
           initialStep={onboardingInitialStep}
           standaloneVoiceMode={standaloneVoiceSetup}
+          isNativeAndroidHost={nativeHost.isNativeAndroidLauncher}
+          nativeServiceStatus={nativeServiceStatus}
           onSaveOwnerDraft={handleSaveOwnerDraft}
           onSaveStorageConfig={handleSaveStorageConfig}
           onLinkGoogleAccount={handleLinkGoogleAccount}
@@ -1880,6 +1907,8 @@ export default function App() {
           aiConfigured={aiHealth.configured}
           isOnline={isOnline}
           settings={settings}
+          isNativeAndroidHost={nativeHost.isNativeAndroidLauncher}
+          nativeServiceStatus={nativeServiceStatus}
           liveTranscript={liveTranscript}
           liveTranscribeStatus={liveTranscribeStatus}
           archiveStatus={archiveRuntimeStatus}

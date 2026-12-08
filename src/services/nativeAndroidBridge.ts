@@ -37,6 +37,8 @@ interface AndroidNativeJavascriptInterface {
   openAndroidDefaultLauncherSettings?: () => void;
   openAndroidBatterySettings?: () => void;
   openAndroidAppPermissions?: () => void;
+  requestMicAndNotificationPermissions?: () => string;
+  openExternalUrl?: (url: string) => boolean;
   notifyWebBootReady?: () => void;
   authorizeTranscriptArchiveFolder?: () => string;
   hasTranscriptArchiveFolderPermission?: () => string;
@@ -107,7 +109,7 @@ export function startNativeForegroundRecording(
   title: string,
   consentContext: string,
   whisperBoost: boolean
-): { ok: boolean; message?: string } {
+): { ok: boolean; permissionRequested?: boolean; message?: string } {
   const bridge = typeof window !== "undefined" ? window.BrainCastleNative : undefined;
   if (!bridge?.startForegroundRecording) {
     return {
@@ -117,7 +119,11 @@ export function startNativeForegroundRecording(
   }
   try {
     const raw = bridge.startForegroundRecording(title, consentContext, whisperBoost);
-    return JSON.parse(raw) as { ok: boolean; message?: string };
+    return JSON.parse(raw) as {
+      ok: boolean;
+      permissionRequested?: boolean;
+      message?: string;
+    };
   } catch (err: unknown) {
     return {
       ok: false,
@@ -168,6 +174,38 @@ export function openAndroidAppPermissions(): boolean {
   }
   window.BrainCastleNative.openAndroidAppPermissions();
   return true;
+}
+
+export function requestNativeMicAndNotificationPermissions(): {
+  micGranted: boolean;
+  notificationGranted: boolean;
+  batteryOptimizationExempt: boolean;
+  isDefaultLauncher: boolean;
+  requesting: boolean;
+} | null {
+  const fn =
+    typeof window !== "undefined"
+      ? window.BrainCastleNative?.requestMicAndNotificationPermissions
+      : undefined;
+  if (!fn) return null;
+  try {
+    return JSON.parse(fn()) as {
+      micGranted: boolean;
+      notificationGranted: boolean;
+      batteryOptimizationExempt: boolean;
+      isDefaultLauncher: boolean;
+      requesting: boolean;
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function openNativeExternalUrl(url: string): boolean {
+  if (typeof window === "undefined" || !window.BrainCastleNative?.openExternalUrl) {
+    return false;
+  }
+  return Boolean(window.BrainCastleNative.openExternalUrl(url));
 }
 
 export function requestNativeArchiveDirectoryPermission(): {

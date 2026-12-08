@@ -22,6 +22,7 @@ import org.json.JSONObject
 class CastleJsBridge(
     private val activity: Activity,
     private val onRequestPermissionsAndStart: (title: String, consent: String, whisperBoost: Boolean) -> Unit,
+    private val onRequestMicPermissionsOnly: () -> Unit = {},
     private val onRequestArchiveDirectoryTree: () -> Unit = {}
 ) {
 
@@ -58,6 +59,40 @@ class CastleJsBridge(
     }
 
     @JavascriptInterface
+    fun requestMicAndNotificationPermissions(): String {
+        val micGranted = hasMicPermission()
+        val notifGranted = hasNotificationPermission()
+        if (!micGranted || !notifGranted) {
+            activity.runOnUiThread {
+                onRequestMicPermissionsOnly()
+            }
+        }
+        return JSONObject().apply {
+            put("micGranted", micGranted)
+            put("notificationGranted", notifGranted)
+            put("batteryOptimizationExempt", isBatteryOptimizationExempt())
+            put("isDefaultLauncher", isDefaultHomeLauncher())
+            put("requesting", !micGranted || !notifGranted)
+        }.toString()
+    }
+
+    @JavascriptInterface
+    fun openExternalUrl(url: String): Boolean {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) {
+            return false
+        }
+        activity.runOnUiThread {
+            runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activity.startActivity(intent)
+            }
+        }
+        return true
+    }
+
+    @JavascriptInterface
     fun startForegroundRecording(
         title: String,
         consentContext: String,
@@ -69,7 +104,8 @@ class CastleJsBridge(
             }
             return JSONObject().apply {
                 put("ok", false)
-                put("message", "Requesting Android RECORD_AUDIO permission...")
+                put("permissionRequested", true)
+                put("message", "Requesting Android Microphone permission...")
             }.toString()
         }
 

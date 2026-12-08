@@ -2,6 +2,18 @@
 
 All notable changes to **MNEMOSYNE: Brain Castle** are documented in this file.
 
+## [1.1.0] — Android Microphone, Voice Enrollment & Expandable Login Fixes
+
+### Fixed
+- **Owner Voice Enrollment & WebView Microphone Capture:** Updated `MainCastleActivity.onPermissionRequest` to request Android `RECORD_AUDIO` + `POST_NOTIFICATIONS` at runtime and grant `RESOURCE_AUDIO_CAPTURE` once allowed, fixing `"Permission denied"` during Voice Enrollment on Android phones.
+- **Native Foreground Recording Launch:** `CastleJsBridge` and `App.tsx` now cleanly handle the system runtime permission dialog and immediately update recording status on `onResume` / grant without false start failures.
+- **Standalone APK Google Login Protection:** Added `isStandaloneAndroidAppOrigin()` guard in `firebaseClient.ts` and `shouldOverrideUrlLoading` / `onCreateWindow` URL containment in `MainCastleActivity.kt` so tapping Google Sign-In in standalone APK builds never traps the WebView on `"The requested action is invalid."`.
+- **Always-On Background Microphone Controls:** Added 1-tap **"Allow Mic & Notifications"** and **"Allow Background Always (Battery Unrestricted)"** buttons inside Onboarding, Capture, and Settings along with guidance explaining Android 11+ foreground service + battery exemption behavior.
+
+### Changed
+- **Decluttered Expandable Onboarding & Login Window:** Redesigned the setup and Google login step with collapsible accordions so mobile screens stay clean and spacious.
+- **Version Bump:** Updated `versionName` to `1.1.0` and `versionCode` to `2`.
+
 ## [1.0.0] — Initial Public Release
 
 ### Added

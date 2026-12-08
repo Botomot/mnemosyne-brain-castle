@@ -40,11 +40,15 @@ import {
   localModelManager,
 } from "../services/modelManager";
 import {
+  isStandaloneAndroidAppOrigin,
+} from "../services/firebaseClient";
+import {
   NativeHostEnvironment,
   NativeRecordingServiceStatus,
   openAndroidAppPermissions,
   openAndroidBatterySettings,
   openAndroidDefaultLauncherSettings,
+  requestNativeMicAndNotificationPermissions,
 } from "../services/nativeAndroidBridge";
 import {
   renderDailyTranscriptTxt,
@@ -602,13 +606,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           Local-Only Sanctuary
                         </div>
                         <div className="text-xs text-[#9CA3B8]">
-                          Everything stays strictly on this device under your
-                          permanent Owner ID unless you link Google.
+                          {isStandaloneAndroidAppOrigin()
+                            ? "Google Sign-In is disabled in standalone APK builds unless SHA-1 Credential Manager is configured. Local-Only Mode works 100% offline."
+                            : "Everything stays strictly on this device under your permanent Owner ID unless you link Google."}
                         </div>
                       </div>
                       <button
                         type="button"
-                        disabled={!firebaseConfigured || busyAction !== null}
+                        disabled={
+                          !firebaseConfigured ||
+                          isStandaloneAndroidAppOrigin() ||
+                          busyAction !== null
+                        }
                         onClick={() =>
                           runAction("signin", async () => {
                             await onSignInGoogle();
@@ -621,7 +630,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       >
                         <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
-                          {busyAction === "signin"
+                          {isStandaloneAndroidAppOrigin()
+                            ? "Web Only (Local Mode Active)"
+                            : busyAction === "signin"
                             ? "Signing In..."
                             : "Sign in with Google"}
                         </span>
@@ -1065,6 +1076,60 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }
                   />
                 </div>
+
+                {nativeHost?.isNativeAndroidLauncher && (
+                  <div className="space-y-2.5 rounded-xl border border-[#D4A353]/25 bg-[#151A28] p-4 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#F5EFE2]">
+                        Always-On Android Microphone &amp; Screen-Off Capture
+                      </span>
+                      <span
+                        className={
+                          nativeServiceStatus?.micPermissionGranted
+                            ? "text-[#7FA896]"
+                            : "text-amber-300"
+                        }
+                      >
+                        {nativeServiceStatus?.micPermissionGranted
+                          ? "Mic Allowed ✓"
+                          : "Mic Permission Needed"}
+                      </span>
+                    </div>
+                    <p className="text-[#9CA3B8] leading-relaxed">
+                      Android 11+ never shows &ldquo;Allow all the time&rdquo; for Microphone in system prompts. Grant{" "}
+                      <strong className="text-[#EDE8DC]">While using the app</strong> +{" "}
+                      <strong className="text-[#EDE8DC]">Allow Background Always (Battery Unrestricted)</strong> so the foreground recording service keeps running when the screen turns off.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => requestNativeMicAndNotificationPermissions()}
+                        className="min-h-[38px] rounded-lg bg-[#D4A353] px-3.5 py-1.5 text-xs font-semibold text-[#11131C]"
+                      >
+                        {nativeServiceStatus?.micPermissionGranted &&
+                        nativeServiceStatus?.notificationPermissionGranted
+                          ? "Mic & Notifications Active"
+                          : "Allow Mic & Notifications"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openAndroidBatterySettings()}
+                        className="min-h-[38px] rounded-lg border border-white/15 bg-[#171C2B] px-3.5 py-1.5 text-xs font-medium text-[#EDE8DC]"
+                      >
+                        {nativeServiceStatus?.batteryOptimizationExempt
+                          ? "Battery Unrestricted ✓"
+                          : "Allow Background Always (Battery)"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openAndroidAppPermissions()}
+                        className="min-h-[38px] rounded-lg border border-white/15 bg-[#171C2B] px-3.5 py-1.5 text-xs font-medium text-[#EDE8DC]"
+                      >
+                        Android App Settings
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -2122,7 +2187,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       MNEMOSYNE: Brain Castle
                     </h3>
                     <div className="mt-1 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-[#C9C4B8] sm:justify-start">
-                      <span>Version 1.0.0 (Build 1)</span>
+                      <span>Version 1.1.0 (Build 2)</span>
                       <span className="font-mono text-[#D4A353]">
                         com.mnemosyne.braincastle
                       </span>
@@ -2150,7 +2215,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       className="min-h-[40px] rounded-xl bg-[#D4A353] px-4 py-2 text-xs font-semibold text-[#11131C]"
                     >
                       {nativeServiceStatus?.isDefaultLauncher
-                        ? "Default Home Launcher Active"
+                        ? "Default Home Launcher Active ✓"
                         : "Set as Default Home App"}
                     </button>
                     <button
@@ -2158,14 +2223,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onClick={() => openAndroidBatterySettings()}
                       className="min-h-[40px] rounded-xl border border-white/15 bg-[#171C2B] px-4 py-2 text-xs font-medium text-[#EDE8DC]"
                     >
-                      Battery Exemption
+                      {nativeServiceStatus?.batteryOptimizationExempt
+                        ? "Battery Unrestricted ✓"
+                        : "Allow Background Always (Battery)"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => requestNativeMicAndNotificationPermissions()}
+                      className="min-h-[40px] rounded-xl border border-white/15 bg-[#171C2B] px-4 py-2 text-xs font-medium text-[#EDE8DC]"
+                    >
+                      {nativeServiceStatus?.micPermissionGranted
+                        ? "Mic & Notifications ✓"
+                        : "Allow Mic & Notifications"}
                     </button>
                     <button
                       type="button"
                       onClick={() => openAndroidAppPermissions()}
                       className="min-h-[40px] rounded-xl border border-white/15 bg-[#171C2B] px-4 py-2 text-xs font-medium text-[#EDE8DC]"
                     >
-                      Mic &amp; Notifications
+                      Android App Info
                     </button>
                   </div>
                 )}

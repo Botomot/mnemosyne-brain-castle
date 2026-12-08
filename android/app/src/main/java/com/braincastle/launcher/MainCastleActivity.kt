@@ -6,9 +6,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Message
+import android.os.PowerManager
 import android.view.Gravity
 import android.view.View
 import android.webkit.PermissionRequest
@@ -16,8 +20,8 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -53,15 +57,35 @@ class MainCastleActivity : AppCompatActivity() {
     private lateinit var splashOverlay: LinearLayout
     private lateinit var fallbackLayout: LinearLayout
     private var pendingRecordingParams: Triple<String, String, Boolean>? = null
+    private var pendingWebPermissionRequest: PermissionRequest? = null
     private lateinit var assetLoader: WebViewAssetLoader
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
-        val micGranted = grants[Manifest.permission.RECORD_AUDIO] == true
+        val micGranted = grants[Manifest.permission.RECORD_AUDIO] == true || hasMicPermission()
+
+        val webRequest = pendingWebPermissionRequest
+        pendingWebPermissionRequest = null
+        if (webRequest != null) {
+            if (micGranted) {
+                val audioResources = webRequest.resources
+                    .filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
+                    .toTypedArray()
+                if (audioResources.isNotEmpty()) {
+                    webRequest.grant(audioResources)
+                } else {
+                    webRequest.deny()
+                }
+            } else {
+                webRequest.deny()
+            }
+        }
+
         val params = pendingRecordingParams
         pendingRecordingParams = null
-        if (micGranted && params != null) {
+        val startingServiceNow = micGranted && params != null
+        if (startingServiceNow && params != null) {
             val intent = Intent(this, CastleRecordingService::class.java).apply {
                 action = CastleRecordingService.ACTION_START
                 putExtra(CastleRecordingService.EXTRA_TITLE, params.first)
@@ -70,7 +94,7 @@ class MainCastleActivity : AppCompatActivity() {
             }
             ContextCompat.startForegroundService(this, intent)
         }
-        pushRecordingStatusToWeb()
+        pushRecordingStatusToWeb(optimisticRunning = if (startingServiceNow) true else null)
     }
 
     private val safFolderPickerLauncher = registerForActivityResult(
@@ -159,6 +183,26 @@ class MainCastleActivity : AppCompatActivity() {
         webView.loadUrl(BuildConfig.BRAIN_CASTLE_WEB_URL)
     }
 
+    private fun launchMicAndNotificationPermissionPrompt() {
+        val perms = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }.toTypedArray()
+        permissionLauncher.launch(perms)
+    }
+
+    private fun openExternalBrowserUrl(url: String) {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun createConfiguredWebView(): WebView {
         return WebView(this).apply {
@@ -170,6 +214,8 @@ class MainCastleActivity : AppCompatActivity() {
                 mediaPlaybackRequiresUserGesture = false
                 cacheMode = WebSettings.LOAD_DEFAULT
                 allowFileAccess = true
+                setSupportMultipleWindows(true)
+                javaScriptCanOpenWindowsAutomatically = false
             }
 
             addJavascriptInterface(
@@ -177,13 +223,10 @@ class MainCastleActivity : AppCompatActivity() {
                     activity = this@MainCastleActivity,
                     onRequestPermissionsAndStart = { title, consent, whisper ->
                         pendingRecordingParams = Triple(title, consent, whisper)
-                        val perms = buildList {
-                            add(Manifest.permission.RECORD_AUDIO)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                add(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        }.toTypedArray()
-                        permissionLauncher.launch(perms)
+                        launchMicAndNotificationPermissionPrompt()
+                    },
+                    onRequestMicPermissionsOnly = {
+                        launchMicAndNotificationPermissionPrompt()
                     },
                     onRequestArchiveDirectoryTree = {
                         safFolderPickerLauncher.launch(null)
@@ -194,8 +237,47 @@ class MainCastleActivity : AppCompatActivity() {
 
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest) {
-                    // Prefer the native Foreground Service for mic capture rather than raw WebView mic
-                    request.deny()
+                    val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                    if (!wantsAudio) {
+                        request.deny()
+                        return
+                    }
+                    if (hasMicPermission()) {
+                        runOnUiThread {
+                            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                        }
+                    } else {
+                        runOnUiThread {
+                            pendingWebPermissionRequest?.deny()
+                            pendingWebPermissionRequest = request
+                            launchMicAndNotificationPermissionPrompt()
+                        }
+                    }
+                }
+
+                override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                    if (pendingWebPermissionRequest == request) {
+                        pendingWebPermissionRequest = null
+                    }
+                }
+
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: Message?
+                ): Boolean {
+                    // Never allow third-party OAuth popups to trap the standalone app WebView on an error page
+                    if (isUserGesture) {
+                        val extra = view?.hitTestResult?.extra
+                        if (!extra.isNullOrBlank() &&
+                            (extra.startsWith("https://") || extra.startsWith("http://")) &&
+                            !extra.startsWith("https://appassets.androidplatform.net/")
+                        ) {
+                            openExternalBrowserUrl(extra)
+                        }
+                    }
+                    return false
                 }
             }
 
@@ -206,6 +288,21 @@ class MainCastleActivity : AppCompatActivity() {
                 ): WebResourceResponse? {
                     val uri = request?.url ?: return null
                     return assetLoader.shouldInterceptRequest(uri)
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val uri = request?.url ?: return false
+                    if (uri.host == "appassets.androidplatform.net") {
+                        return false
+                    }
+                    if (uri.scheme == "http" || uri.scheme == "https") {
+                        openExternalBrowserUrl(uri.toString())
+                        return true
+                    }
+                    return false
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -350,23 +447,53 @@ class MainCastleActivity : AppCompatActivity() {
         }
     }
 
-    private fun pushRecordingStatusToWeb() {
-        val elapsed = if (CastleRecordingService.isRunning) {
+    private fun hasMicPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun isBatteryOptimizationExempt(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun isDefaultHomeLauncher(): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val res = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        return res?.activityInfo?.packageName == packageName
+    }
+
+    private fun pushRecordingStatusToWeb(optimisticRunning: Boolean? = null) {
+        val running = optimisticRunning ?: CastleRecordingService.isRunning
+        val elapsed = if (running && CastleRecordingService.startTimeMs > 0L) {
             (System.currentTimeMillis() - CastleRecordingService.startTimeMs).coerceAtLeast(0L)
         } else {
             0L
         }
         val json = JSONObject().apply {
-            put("isRunning", CastleRecordingService.isRunning)
-            put("isPaused", CastleRecordingService.isPaused)
+            put("isRunning", running)
+            put("isPaused", if (optimisticRunning == true) false else CastleRecordingService.isPaused)
             put("sessionId", CastleRecordingService.activeSessionId ?: JSONObject.NULL)
             put("elapsedMs", elapsed)
             put("chunkCount", CastleRecordingService.chunkCount)
             put("queuedJobs", 0)
-            put("isDefaultLauncher", true)
-            put("batteryOptimizationExempt", true)
-            put("micPermissionGranted", true)
-            put("notificationPermissionGranted", true)
+            put("isDefaultLauncher", isDefaultHomeLauncher())
+            put("batteryOptimizationExempt", isBatteryOptimizationExempt())
+            put("micPermissionGranted", hasMicPermission())
+            put("notificationPermissionGranted", hasNotificationPermission())
             put("whisperBoostEnabled", false)
         }.toString()
 
@@ -400,6 +527,13 @@ class MainCastleActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         pushRecordingStatusToWeb()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) {
+            pushRecordingStatusToWeb()
+        }
     }
 
     override fun onStop() {

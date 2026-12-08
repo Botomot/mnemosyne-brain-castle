@@ -111,7 +111,7 @@ jobs:
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
             SHORT_SHA=$(git rev-parse --short HEAD)
-            echo "tag=v1.0.0-dev-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+            echo "tag=v1.1.0-dev-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Check release signing secrets availability

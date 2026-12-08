@@ -207,7 +207,19 @@ export interface SignedInAccountResult {
   audioBackupOptIn: boolean;
 }
 
+export function isStandaloneAndroidAppOrigin(): boolean {
+  if (typeof window === "undefined") return false;
+  const win = window as unknown as { BrainCastleNative?: unknown };
+  const host = window.location?.hostname || "";
+  return Boolean(win.BrainCastleNative) || host === "appassets.androidplatform.net";
+}
+
 export async function signInWithGooglePopup(): Promise<SignedInAccountResult> {
+  if (isStandaloneAndroidAppOrigin()) {
+    throw new Error(
+      "Google Sign-In cannot open inside the standalone Android APK because Google OAuth blocks embedded WebViews unless configured via Credential Manager + release SHA-1. Switch to Local-Only Mode — every Brain Castle feature works 100% offline."
+    );
+  }
   const { auth, db } = ensureFirebase();
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });

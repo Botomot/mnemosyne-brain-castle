@@ -2,7 +2,7 @@
   <img src="public/branding/mnemosyne-logo.png" alt="MNEMOSYNE: Brain Castle" width="220" />
 </p>
 
-<h1 align="center">MNEMOSYNE: Brain Castle 1.0</h1>
+<h1 align="center">MNEMOSYNE: Brain Castle 1.1</h1>
 
 <p align="center">
   An offline-first personal AI memory palace for Android and the web — with continuous speech capture, automatic hourly plain-text transcript archiving, encrypted on-device speaker recognition, and an explorable 3D architectural castle.
@@ -34,8 +34,8 @@
 
 ### 1. Download from GitHub Releases
 1. Open this repository's **Releases** page on GitHub.
-2. Under the latest `v1.0.0` (or newer) release, download:
-   - `MNEMOSYNE-Brain-Castle-v1.0.0.apk` (signed release APK)
+2. Under the latest `v1.1.0` (or newer) release, download:
+   - `MNEMOSYNE-Brain-Castle-v1.1.0.apk` (signed release APK)
    - `SHA256SUMS.txt` (checksum file for verification)
 
 ### 2. Verify APK Integrity (Recommended)
@@ -45,14 +45,14 @@ sha256sum -c SHA256SUMS.txt
 ```
 On Windows PowerShell:
 ```powershell
-Get-FileHash .\MNEMOSYNE-Brain-Castle-v1.0.0.apk -Algorithm SHA256
+Get-FileHash .\MNEMOSYNE-Brain-Castle-v1.1.0.apk -Algorithm SHA256
 ```
 
 ### 3. Install & Enable Permissions
 1. Transfer or download the APK onto your Android phone (**Android 10 / API 29 or higher**).
 2. Tap the `.apk` file and grant **Install unknown apps** permission for your browser or file manager if prompted.
-3. On first launch, complete the **Gates of MNEMOSYNE: Brain Castle** owner profile setup.
-4. When prompted, allow **Microphone** and **Notifications** (and disable battery restrictions under Android Battery Settings if you use continuous background/screen-off recording).
+3. On first launch, complete the **Brain Castle** owner profile setup.
+4. When prompted, select **While using the app** for **Microphone**, allow **Notifications**, and tap **Allow Background Always (Battery Unrestricted)** so the foreground microphone service stays active even when the screen turns off.
 
 ### 4. Upgrading Without Losing Data
 - Stable releases share the permanent application ID `com.mnemosyne.braincastle` and are signed by the same release signing certificate.

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
+  BatteryCharging,
   CheckCircle2,
+  ChevronDown,
   FileAudio,
   FileText,
   Mic,
@@ -16,6 +18,13 @@ import {
 import { SAMPLE_VOICE_TRANSCRIPTS } from "../data/seedMemories";
 import { MicSensitivityMode } from "../services/audioCapture";
 import {
+  NativeRecordingServiceStatus,
+  openAndroidAppPermissions,
+  openAndroidBatterySettings,
+  readNativeRecordingStatus,
+  requestNativeMicAndNotificationPermissions,
+} from "../services/nativeAndroidBridge";
+import {
   TranscriptArchiveRuntimeStatus,
   UserSettings,
 } from "../types/brainCastle";
@@ -28,6 +37,8 @@ interface CaptureModalProps {
   aiConfigured: boolean;
   isOnline: boolean;
   settings: UserSettings;
+  isNativeAndroidHost?: boolean;
+  nativeServiceStatus?: NativeRecordingServiceStatus | null;
   liveTranscript?: string;
   liveTranscribeStatus?: string;
   archiveStatus?: TranscriptArchiveRuntimeStatus | null;
@@ -63,6 +74,8 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
   aiConfigured,
   isOnline,
   settings,
+  isNativeAndroidHost = false,
+  nativeServiceStatus = null,
   liveTranscript = "",
   liveTranscribeStatus = "",
   archiveStatus = null,
@@ -88,6 +101,19 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
   const [noteText, setNoteText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showAlwaysOnHelp, setShowAlwaysOnHelp] = useState(false);
+  const [localNativeStatus, setLocalNativeStatus] =
+    useState<NativeRecordingServiceStatus | null>(nativeServiceStatus);
+
+  useEffect(() => {
+    setLocalNativeStatus(nativeServiceStatus);
+  }, [nativeServiceStatus]);
+
+  useEffect(() => {
+    if (!isNativeAndroidHost) return;
+    const latest = readNativeRecordingStatus();
+    if (latest) setLocalNativeStatus(latest);
+  }, [isNativeAndroidHost]);
 
   useEffect(() => {
     if (micExplainedCompleted) {
@@ -459,6 +485,97 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                     backed up locally until verified. Any number of speakers is
                     detected automatically.
                   </div>
+
+                  {isNativeAndroidHost && (
+                    <div className="space-y-2.5 rounded-xl border border-[#D4A353]/25 bg-[#151A28] p-3.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[#F5EFE2]">
+                          Android Background &amp; Screen-Off Mic Access
+                        </span>
+                        <span
+                          className={`font-medium ${
+                            localNativeStatus?.micPermissionGranted
+                              ? "text-[#7FA896]"
+                              : "text-amber-300"
+                          }`}
+                        >
+                          {localNativeStatus?.micPermissionGranted
+                            ? "Mic Ready ✓"
+                            : "Mic Permission Needed"}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            requestNativeMicAndNotificationPermissions();
+                            const refreshed = readNativeRecordingStatus();
+                            if (refreshed) setLocalNativeStatus(refreshed);
+                          }}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-[#1C2336] px-3 py-1.5 text-xs font-medium text-[#F5EFE2] hover:border-[#D4A353]/60"
+                        >
+                          <Mic className="h-3.5 w-3.5 text-[#D4A353]" aria-hidden="true" />
+                          <span>
+                            {localNativeStatus?.micPermissionGranted &&
+                            localNativeStatus?.notificationPermissionGranted
+                              ? "Mic & Notifications Allowed"
+                              : "Allow Mic & Notifications"}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => openAndroidBatterySettings()}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-[#1C2336] px-3 py-1.5 text-xs font-medium text-[#F5EFE2] hover:border-[#D4A353]/60"
+                        >
+                          <BatteryCharging
+                            className="h-3.5 w-3.5 text-[#7FA896]"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {localNativeStatus?.batteryOptimizationExempt
+                              ? "Background Always Active ✓"
+                              : "Allow Background Always"}
+                          </span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowAlwaysOnHelp((v) => !v)}
+                        className="inline-flex items-center gap-1 text-[11px] text-[#9CA3B8] hover:text-[#F5EFE2]"
+                      >
+                        <span>Why Android shows &ldquo;While using the app&rdquo; for Mic</span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform ${
+                            showAlwaysOnHelp ? "rotate-180" : ""
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
+
+                      {showAlwaysOnHelp && (
+                        <div className="space-y-1.5 border-t border-white/10 pt-2 text-[11px] leading-relaxed text-[#B4BACB]">
+                          <p>
+                            Android 11+ never displays an &ldquo;Allow all the time&rdquo; button in microphone permission popups. Choose{" "}
+                            <strong className="text-[#F5EFE2]">While using the app</strong>, then tap{" "}
+                            <strong className="text-[#F5EFE2]">Allow Background Always</strong> above (Battery: Unrestricted).
+                          </p>
+                          <p>
+                            Once started, MNEMOSYNE runs a compliant Foreground Microphone Service notification that keeps capturing continuously even when the screen turns off.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => openAndroidAppPermissions()}
+                            className="font-medium text-[#D4A353] hover:underline"
+                          >
+                            Open Android App Permission Settings →
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-xs font-medium text-[#9CA3B8]">

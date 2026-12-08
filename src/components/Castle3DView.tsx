@@ -1067,7 +1067,7 @@ export const Castle3DView: React.FC<Castle3DViewProps> = ({
 
           <div className="mb-4 flex max-w-xl flex-col items-center text-center sm:mb-8">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.26em] text-[#D4A353]/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
-              MNEMOSYNE · 1.0
+              MNEMOSYNE · 1.1
             </div>
             <div className="mb-3 h-px w-16 bg-[#D4A353]/55" aria-hidden="true" />
             <h1 className="font-display text-5xl font-semibold tracking-wide text-[#F7F1E3] drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)] sm:text-6xl">
